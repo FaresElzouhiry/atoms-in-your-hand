@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>امسك الذرة بإيدك</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(#15204a,#060a1a 75%) #060a1a;color:#f2f5ff;font-family:"Segoe UI",Tahoma,sans-serif}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.5}
+#fps{position:fixed;bottom:1vh;right:1.5vw;font-size:13px;color:#9aa7d6;direction:ltr;pointer-events:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+[hidden]{display:none!important}
+#top{position:fixed;top:0;left:0;right:0;padding:2.4vh 3vw 5vh;text-align:center;pointer-events:none;background:linear-gradient(#060a1aee,#060a1a00)}
+#task{font-size:clamp(26px,5.4vh,60px);font-weight:800;line-height:1.3}
+#hint{font-size:clamp(17px,3vh,32px);color:#cdd6f5;margin-top:.4vh}
+#steps{position:fixed;top:3vh;left:3vw;display:flex;gap:8px;direction:ltr}
+#steps i{width:14px;height:14px;border-radius:50%;border:2px solid #8391c4}
+#steps i.on{background:#ffb547;border-color:#ffb547}
+#skip{position:fixed;bottom:2.4vh;left:3vw;background:#141c3bcc;color:#cdd6f5;border:1px solid #3a4778;font-size:16px;padding:8px 18px}
+#how{position:fixed;bottom:2.6vh;left:0;right:0;text-align:center;pointer-events:none;font-size:clamp(16px,2.7vh,28px);color:#fff;text-shadow:0 0 8px #000,0 0 3px #000;padding:0 130px}
+#card{position:fixed;bottom:4vh;left:50%;transform:translateX(-50%);background:#0c1330f2;border:2px solid #ffb547;border-radius:18px;padding:2vh 4vw;text-align:center;max-width:92vw}
+#card b{display:block;font-size:clamp(26px,5vh,56px);color:#ffb547}
+#card span{font-size:clamp(17px,2.8vh,30px)}
+.full{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2.4vh;padding:5vw;background:#060a1ae0}
+h1{font-size:clamp(34px,8vh,88px);margin:0;line-height:1.25}
+.full p{font-size:clamp(18px,3vh,32px);margin:0;color:#cdd6f5;max-width:34em;line-height:1.7}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;cursor:pointer}
+.go{font-size:clamp(20px,3.2vh,34px);padding:1.8vh 44px;background:#ffb547;color:#1a1200}
+.alt{font-size:18px;padding:10px 24px;background:none;color:#cdd6f5;text-decoration:underline}
+button:focus-visible{outline:3px solid #4fd8ff;outline-offset:3px}
+#msg{color:#ffcf8a;min-height:1.7em}
+</style></head><body>
+<video id="v" playsinline muted></video><canvas id="c"></canvas>
+<div id="game" hidden>
+  <div id="top"><div id="task"></div><div id="hint"></div></div><div id="steps"><i></i><i></i><i></i><i></i></div>
+  <div id="how"></div><div id="card" hidden><b></b><span></span></div><button id="skip">تخطي</button><div id="fps"></div>
+</div>
+<div id="start" class="full"><h1>امسك الذرة بإيدك</h1>
+  <p>اقف قدام الكاميرا، المس الذرات في الهوا، وركّب منها جزيئات.</p>
+  <button class="go" id="cam">افتح الكاميرا</button><button class="alt" id="mouse">جرّب بالماوس</button>
+  <p id="msg" aria-live="polite">صورتك بتتحلل على الجهاز ده ومابتتسجلش.</p></div>
+<div id="end" class="full" hidden><h1>خزّنت رقم 5 بإيدك</h1><p id="res"></p><button class="go" id="again">العب تاني</button><p id="cd"></p></div>
+<script type="module">
+const LIB='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
+ MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const $=i=>document.getElementById(i),v=$('v'),cv=$('c'),x=cv.getContext('2d'),TAU=Math.PI*2;
+const EL={H:{r:.056,c:['#fff','#dfe6f7','#8d9abf'],t:'#1b2444'},O:{r:.08,c:['#ffc2b8','#f0402f','#7d0f0a'],t:'#fff'},C:{r:.08,c:['#c4cad8','#5a6379','#1c2130'],t:'#fff'}};
+const LV=[
+ {task:'ركّب جزيء مية',hint:'قرّب 2 هيدروجين (H) من الأكسجين (O)',c:'O',p:['H','H'],a:[37.75,142.25],n:1,ok:'عملت مية! H₂O',fact:'الجزيء مش مستقيم: الزاوية بين ذرتين الهيدروجين 104.5°'},
+ {task:'ركّب ثاني أكسيد الكربون',hint:'قرّب 2 أكسجين (O) من الكربون (C)',c:'C',p:['O','O'],a:[0,180],n:2,ok:'عملت ثاني أكسيد الكربون! CO₂',fact:'ده الغاز اللي بنطلعه وإحنا بنتنفس، وذراته على خط مستقيم'},
+ {task:'ركّب الميثان',hint:'قرّب 4 هيدروجين (H) من الكربون (C)',c:'C',p:['H','H','H','H'],a:[-90,25,97,165],n:1,ok:'عملت ميثان! CH₄',fact:'ده المكون الأساسي في الغاز الطبيعي'},
+ {task:'خزّن رقم 5 جوه الجزيئات',hint:'كل حلقة: شمال = 0، يمين = 1. خليهم 1 ثم 0 ثم 1',mem:[1,0,1]}];
+const POS={2:[[.27,.48],[.73,.48]],4:[[.28,.34],[.72,.34],[.26,.62],[.74,.62]]};
+// true when the browser draws without the graphics card
+const SOFT=(()=>{try{const g=document.createElement('canvas').getContext('webgl2'),e=g&&g.getExtension('WEBGL_debug_renderer_info'),n=g?String(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)):'';g?.getExtension('WEBGL_lose_context')?.loseContext();return !g||/swiftshader|basic render|warp|llvmpipe|software/i.test(n)}catch{return true}})();
+let W=0,H=0,U=0,lv=-1,atoms=[],core=null,rings=[],parts=[],hands=[],won=0,okAt=0,t0=0,endAt=0,wk=null,busy=false,fresh=null,shotT=0,sentT=0,lastV=-1,st={r:0,c:0,d:0,ms:0,at:0,dev:''},mode='',ac=null,seen=0;
+window.app={get atoms(){return atoms},get hands(){return hands},get rings(){return rings},get lv(){return lv},get st(){return st}};
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+function size(){const w=innerWidth,h=innerHeight,d=SOFT?.6:Math.min(devicePixelRatio||1,1.25);cv.width=w*d;cv.height=h*d;x.setTransform(d,0,0,d,0,0);
+ if(W)for(const a of atoms){a.x*=w/W;a.y*=h/H;a.hx*=w/W;a.hy*=h/H}W=w;H=h;U=Math.min(h,w*.8);for(const a of atoms)a.r=EL[a.e].r*U}
+addEventListener('resize',size);size();
+
+function tone(fs,d=.14){if(!ac)return;fs.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*d*.7;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+d*2);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d*2)})}
+function burst(px,py){for(let i=0;i<70;i++){const a=Math.random()*TAU,s=(.1+Math.random()*.5)*U;parts.push({x:px,y:py,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:1,c:i%2?'#ffb547':'#4fd8ff'})}}
+
+function load(n){lv=n;won=0;okAt=0;atoms=[];rings=[];core=null;hands.forEach(h=>{h.held=null;h.hov=null});$('card').hidden=true;$('end').hidden=true;endAt=0;
+ if(n===0)t0=performance.now();const L=LV[n];$('task').textContent=L.task;$('hint').textContent=L.hint;[...$('steps').children].forEach((e,i)=>e.classList.toggle('on',i<n));
+ if(L.mem){rings=L.mem.map((_,i)=>({i,p:0,held:false}));return}
+ const mk=(e,fx,fy)=>({e,x:fx*W,y:fy*H,hx:fx*W,hy:fy*H,r:EL[e].r*U,ph:Math.random()*TAU,slot:-1});
+ core=mk(L.c,.5,.5);atoms=[core,...L.p.map((e,i)=>mk(e,...POS[L.p.length][i]))]}
+function next(){if(lv<3)load(lv+1);else finish()}
+function finish(){const s=Math.round((performance.now()-t0)/1000);$('res').textContent='كل حلقة خزنت رقم واحد: 1 0 1. الزمن: '+s+' ثانية.';$('end').hidden=false;endAt=performance.now()+15000}
+
+const row=i=>{const w=Math.min(W*.5,H*.95);return{y:H*(.33+i*.17),x0:W/2-w/2,w}};
+const ringPos=r=>{const q=row(r.i);return{x:q.x0+q.w*(.24+.52*r.p),y:q.y}};
+const seg=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,q=dx*dx+dy*dy,t=q?clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/q,0,1):0;return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)};
+// a hand reaches from its knuckles to its fingertips
+function target(h){let b=null,bd=1e9;const tip=h.tip||h;
+ if(rings.length){for(const r of rings){const d=dist(ringPos(r),tip);if(d<U*.1&&d<bd){bd=d;b=r}}return b}
+ if(won)return null;for(const a of atoms){if(h.sm&&(a===core||a.slot>=0))continue;const d=seg(a,h,tip);if(d<a.r+U*.045&&d<bd){bd=d;b=a.slot>=0?core:a}}return b}
+
+// ---- hand reading ----
+const px=p=>{const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;return{x:W/2+w/2-p.x*w,y:H/2-h/2+p.y*h}};
+const avg=(m,k)=>{let X=0,Y=0;for(const i of k){X+=m[i].x;Y+=m[i].y}return{x:X/k.length,y:Y/k.length}};
+const knuck=m=>avg(m,[0,5,9,9,13,17]),tips=m=>avg(m,[8]); // knuckles do not move when the fingers close
+function read(){if(!wk||busy||mode!=='cam'||v.readyState<2||(fresh===null?v.currentTime===lastV:!fresh))return;lastV=v.currentTime;if(fresh)fresh=false;else shotT=performance.now();sentT=shotT;busy=true;
+ const w=Math.min(640,v.videoWidth);createImageBitmap(v,{resizeWidth:w,resizeHeight:Math.round(w*v.videoHeight/v.videoWidth),resizeQuality:'low'}).then(b=>wk.postMessage({b},[b])).catch(()=>{busy=false})}
+function ingest(L){const now=performance.now();if(!L)return;const m=L.map(px),a=knuck(m);let h=hands[0];
+ if(!h){h={raw:m,sm:m.map(p=>({...p})),vx:0,vy:0,t:sentT,held:null,hov:null,hovAt:0,free:0};hands=[h]}
+ // speed over the last few pictures, so one shaky picture does not jerk the hand
+ h.log=(h.log||[]).filter(q=>sentT-q.t<110&&q.t<sentT);const o=h.log[0];h.vx=o?(a.x-o.x)/(sentT-o.t)*1000:0;h.vy=o?(a.y-o.y)/(sentT-o.t)*1000:0;h.log.push({...a,t:sentT});
+ h.raw=m;h.t=sentT;h.at=seen=now}
+function move(h,dt,now){if(!h.sm){h.x=h.tx;h.y=h.ty;return}
+ // the camera gives about 30 pictures a second: carry the hand on between them at its own speed, then ease out the error
+ const sp=Math.hypot(h.vx,h.vy)/U,g=sp*sp/(sp*sp+.02),on=now-h.at<90,vx=on?h.vx*g:0,vy=on?h.vy*g:0,age=clamp((now-h.t)/1000,0,.08),lx=vx*age,ly=vy*age;
+ const q=knuck(h.raw),z=knuck(h.sm),d=Math.hypot(q.x+lx-z.x,q.y+ly-z.y)/U,k=1-Math.exp(-dt*(16+Math.max(0,d-.12)*160));
+ h.sm.forEach((p,i)=>{p.x+=vx*dt;p.y+=vy*dt;p.x+=(h.raw[i].x+lx-p.x)*k;p.y+=(h.raw[i].y+ly-p.y)*k});const a=knuck(h.sm);h.x=a.x;h.y=a.y;h.tip=tips(h.sm)}
+const at=o=>rings.length?ringPos(o):o;
+const take=(h,t)=>{h.held=t;t.held=true;const o=at(t);h.off={x:o.x-h.x,y:o.y-h.y};if(rings.length)t.from=Math.round(t.p);tone([330],.06)};
+const drop=(h,now,wait)=>{h.held.held=false;h.held=null;h.hov=null;h.free=now+wait};
+// camera: touching is enough. An atom stays on the hand until it bonds, a ring until it reaches the other side
+function stick(h,now){
+ if(h.held){if(!rings.length)return;const g=h.held;
+  if(Math.abs(g.p-(1-g.from))<.08){g.p=1-g.from;h.block=g;drop(h,now,250);tone([520,780],.08)}
+  else if(now-h.at<120&&seg(ringPos(g),h,h.tip)>U*.24)drop(h,now,250);return}
+ const t=target(h);if(t!==h.block)h.block=null;
+ if(!t||t===h.block||now<h.free){h.hov=null;return}
+ if(t!==h.hov){h.hov=t;h.hovAt=now}
+ if(now-h.hovAt>=(rings.length?200:70))take(h,t)}
+function hold(h,now){
+ if(h.want&&!h.shut)h.shutAt=now;
+ if(h.want&&!h.held&&!h.done&&now-h.shutAt<300){const t=(now-h.hovAt<600?h.hov:null)||target(h);
+  if(t){take(h,t);h.done=true}}
+ if(!h.want){h.done=false;if(h.held){h.held.held=false;h.held=null}const t=target(h);if(t){h.hov=t;h.hovAt=now}else if(now-h.hovAt>600)h.hov=null}
+ h.shut=h.want}
+
+function step(dt,now){
+ read();for(const h of hands)if(h.sm&&now-h.at>1500){if(h.held)h.held.held=false;h.dead=true}hands=hands.filter(h=>!h.dead);
+ if(lv<0)return;const k=1-Math.exp(-dt*22);
+ for(const h of hands){move(h,dt,now);h.sm?stick(h,now):hold(h,now);if(!h.held)continue;const X=h.x+h.off.x,Y=h.y+h.off.y;
+  if(rings.length){const q=row(h.held.i);h.held.p=clamp(((X-q.x0)/q.w-.24)/.52,0,1)}
+  else{h.held.x=h.held.hx=X;h.held.y=h.held.hy=Y}}
+ for(const r of rings)if(!r.held)r.p+=((r.p>.5?1:0)-r.p)*k*.6;
+ const L=LV[lv];
+ if(core){for(const a of atoms){if(a.slot>=0){const g=L.a[a.slot]*Math.PI/180,D=(core.r+a.r)*1.22;a.x+=(core.x+Math.cos(g)*D-a.x)*k;a.y+=(core.y+Math.sin(g)*D-a.y)*k}
+   else if(!a.held){const e=1-Math.exp(-dt*3);a.x+=(a.hx+Math.sin(now/900+a.ph)*U*.012-a.x)*e;a.y+=(a.hy+Math.cos(now/1100+a.ph)*U*.012-a.y)*e}
+   a.x=clamp(a.x,a.r,W-a.r);a.y=clamp(a.y,a.r,H-a.r)}
+  for(const a of atoms)if(a!==core&&a.slot<0&&(a.held||core.held)&&dist(a,core)<(a.r+core.r)*1.3){
+   const g=Math.atan2(a.y-core.y,a.x-core.x)*180/Math.PI,used=atoms.map(b=>b.slot),dv=s=>Math.abs(((L.a[s]-g)%360+540)%360-180);
+   a.slot=L.a.map((_,i)=>i).filter(i=>!used.includes(i)).sort((p,q)=>dv(p)-dv(q))[0];
+   for(const h of hands)if(h.held===a)drop(h,now,250);a.held=false;tone([520,780],.08)}
+  if(!won&&atoms.every(a=>a===core||a.slot>=0))win(core.x,core.y,L.ok,L.fact,now)}
+ if(rings.length&&!won){const good=rings.every((r,i)=>Math.abs(r.p-L.mem[i])<.12);if(!good)okAt=0;else if(!okAt)okAt=now;else if(now-okAt>600)win(W/2,H*.55,'خزّنت 101، يعني رقم 5!','ده بالظبط معنى إن الجزيء يبقى bit',now)}
+ if(won&&!endAt&&now-won>3800)next();
+ if(endAt){const s=Math.ceil((endAt-now)/1000);$('cd').textContent='هتبدأ من الأول بعد '+Math.max(s,0);if(s<=0)load(0)}
+ for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=U*.5*dt;p.l-=dt*.9}parts=parts.filter(p=>p.l>0);
+ $('how').hidden=!!won;$('how').textContent=mode==='mouse'?'دوس بالماوس على الذرة واسحبها':now-seen>1200?'ارفع إيدك قدام الكاميرا':rings.length?'المس الحلقة بطرف صباعك السبابة وزقها للناحية التانية':'المس الذرة بصوابعك، هتلزق في إيدك. وديها للذرة اللي في النص'}
+function win(a,b,t,f,now){won=now;burst(a,b);tone([523,659,784,1047],.13);$('card').firstChild.textContent=t;$('card').lastChild.textContent=f;$('card').hidden=false;[...$('steps').children][lv].classList.add('on')}
+
+// ---- drawing ----
+function line(a,b,w,c){x.strokeStyle=c;x.lineWidth=w;x.lineCap='round';x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke()}
+function ball(a,hot){const E=EL[a.e],g=x.createRadialGradient(a.x-a.r*.35,a.y-a.r*.4,a.r*.05,a.x,a.y,a.r);g.addColorStop(0,E.c[0]);g.addColorStop(.45,E.c[1]);g.addColorStop(1,E.c[2]);
+ if(hot){x.strokeStyle='#ffb547';x.lineWidth=U*.007;x.beginPath();x.arc(a.x,a.y,a.r+U*.014,0,TAU);x.stroke()}
+ x.fillStyle=g;x.beginPath();x.arc(a.x,a.y,a.r,0,TAU);x.fill();x.fillStyle=E.t;x.font='800 '+a.r*.95+'px "Segoe UI",sans-serif';x.fillText(a.e,a.x,a.y+a.r*.04)}
+function rotax(r,hot){const q=row(r.i),p=ringPos(r),m=U*.034,on=r.p>.5,col=on?'#ffb547':'#4fd8ff',rx=U*.03,ry=U*.066;
+ x.strokeStyle=col;x.lineWidth=U*.02;x.beginPath();x.ellipse(p.x,p.y,rx,ry,0,Math.PI*.5,Math.PI*1.5);x.stroke();
+ line({x:q.x0,y:q.y},{x:q.x0+q.w,y:q.y},U*.012,'#93a0cf');
+ for(const[s,c]of[[.24,'#4fd8ff'],[.76,'#ffb547']])line({x:q.x0+q.w*(s-.07),y:q.y},{x:q.x0+q.w*(s+.07),y:q.y},U*.024,c+'aa');
+ for(const e of[q.x0,q.x0+q.w]){const g=x.createRadialGradient(e-m*.3,q.y-m*.4,m*.1,e,q.y,m);g.addColorStop(0,'#e6ebff');g.addColorStop(1,'#4b588f');x.fillStyle=g;x.beginPath();x.arc(e,q.y,m,0,TAU);x.fill()}
+ x.strokeStyle=hot?'#fff':col;x.lineWidth=U*.022;x.beginPath();x.ellipse(p.x,p.y,rx,ry,0,-Math.PI*.5,Math.PI*.5);x.stroke();
+ x.fillStyle=col;x.font='800 '+U*.1+'px "Segoe UI",sans-serif';x.fillText(on?'1':'0',q.x0+q.w+U*.12,q.y)}
+const BONES=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]];
+function draw(){x.clearRect(0,0,W,H);x.textAlign='center';x.textBaseline='middle';
+ if(lv<0)return;const hot=o=>hands.some(h=>h.held===o||(!h.shut&&h.hov===o));
+ if(core){const n=LV[lv].n;for(const a of atoms)if(a.slot>=0){const d=dist(a,core)||1,ox=-(a.y-core.y)/d*U*.017,oy=(a.x-core.x)/d*U*.017;for(const s of n===2?[-1,1]:[0])line({x:core.x+ox*s,y:core.y+oy*s},{x:a.x+ox*s,y:a.y+oy*s},U*.02,'#c9d2ef')}
+  for(const a of[...atoms].sort((p,q)=>(p.held?1:0)-(q.held?1:0)))ball(a,hot(a))}
+ for(const r of rings)rotax(r,hot(r));
+ for(const p of parts){x.globalAlpha=p.l;x.fillStyle=p.c;x.beginPath();x.arc(p.x,p.y,U*.008,0,TAU);x.fill()}x.globalAlpha=1;
+ for(const h of hands)if(h.sm){x.globalAlpha=performance.now()-h.at>250?.35:1;for(const b of BONES)for(let i=1;i<b.length;i++)line(h.sm[b[i-1]],h.sm[b[i]],U*.005,'#4fd8ffb0');x.fillStyle='#fff';for(const m of h.sm){x.beginPath();x.arc(m.x,m.y,U*.006,0,TAU);x.fill()}
+  x.strokeStyle=h.held?'#ffb547':'#fff';x.lineWidth=U*.007;x.beginPath();x.arc(h.x,h.y,U*(h.held?.02:.034),0,TAU);x.stroke();x.globalAlpha=1}}
+let last=performance.now();function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;try{step(dt,now)}catch(e){console.error(e)}draw();st.r++;if(now-st.at>1000){const q=1000/(now-st.at),f=n=>Math.round(n*q);st.last={screen:f(st.r),cam:f(st.c),hand:f(st.d),ms:Math.round(st.ms/(st.d||1)),dev:st.dev};if(mode==='cam')$('fps').textContent=`screen ${st.last.screen} | camera ${st.last.cam} | hand ${st.last.hand} | ${st.last.ms} ms ${st.dev}`;st.r=st.c=st.d=st.ms=0;st.at=now}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+
+// ---- start ----
+function begin(m){mode=m;$('start').hidden=true;$('game').hidden=false;load(0)}
+function sound(){try{ac=ac||new AudioContext()}catch{}}
+$('mouse').onclick=()=>{sound();begin('mouse')};
+const INAPP=!navigator.mediaDevices?.getUserMedia||!/^(file|https?):$/.test(location.protocol),INMSG='الكاميرا مش بتشتغل هنا. افتح الصفحة في Edge أو Chrome.';
+if(INAPP)$('msg').textContent=INMSG;else if(SOFT)$('msg').textContent='المتصفح ده مش بيستخدم كارت الشاشة، فاللعبة هتبقى أبطأ. الأحسن تفتحها في Edge.';
+// hand tracking runs in a worker, so the screen never waits for it
+const WORK=`let L;onmessage=async e=>{const d=e.data;if(d.model){try{const M=await import(d.lib+'/vision_bundle.mjs'),fs=await M.FilesetResolver.forVisionTasks(d.lib+'/wasm');let dev;
+ for(dev of d.devs){try{L=await M.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetBuffer:new Uint8Array(d.model.slice(0)),delegate:dev},runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.35,minHandPresenceConfidence:.3,minTrackingConfidence:.3});break}catch(x){if(dev===d.devs.at(-1))throw x}}
+ for(let i=0;i<3;i++){const o=new OffscreenCanvas(640,360);o.getContext('2d').fillRect(0,0,640,360);const b=o.transferToImageBitmap();L.detectForVideo(b,performance.now());b.close()}
+ postMessage({ready:dev})}catch(x){postMessage({err:String(x)})}return}
+ const t=performance.now();let lm=null;try{lm=L.detectForVideo(d.b,t).landmarks[0]||null}catch(x){}d.b.close();postMessage({lm,ms:performance.now()-t})}`;
+// the model is kept in the browser after the first download
+const store=(m,f)=>new Promise((ok,no)=>{const q=indexedDB.open('atoms',1);q.onupgradeneeded=()=>q.result.createObjectStore('f');q.onerror=()=>no(q.error);q.onsuccess=()=>{const t=q.result.transaction('f',m),z=f(t.objectStore('f'));t.oncomplete=()=>{ok(z.result);q.result.close()};t.onerror=()=>no(t.error)}});
+async function model(){let b=await store('readonly',o=>o.get('hand')).catch(()=>null);if(b)return b;const q=await fetch(MODEL);if(!q.ok)throw Error('model '+q.status);b=await q.arrayBuffer();store('readwrite',o=>o.put(b,'hand')).catch(()=>{});return b}
+async function init(){const b=await model(),w=new Worker(URL.createObjectURL(new Blob([WORK],{type:'text/javascript'})));
+ return new Promise((ok,no)=>{w.onerror=e=>no(Error(e.message));w.onmessage=e=>{const d=e.data;if(d.err)return no(Error(d.err));if(d.ready){st.dev=d.ready;return ok(w)}busy=false;st.d++;st.ms+=d.ms;if(mode==='cam'&&lv>=0)ingest(d.lm)};
+  w.postMessage({model:b,lib:LIB,devs:SOFT?['CPU']:['GPU','CPU']})})}
+let ready=init();ready.catch(()=>{ready=null});
+$('cam').onclick=async()=>{sound();const b=$('cam');b.disabled=true;const say=t=>$('msg').textContent=t;let where='cam',tick;
+ try{say('وافق على استخدام الكاميرا...');v.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360},frameRate:{ideal:60},facingMode:'user'}});await v.play();if(v.requestVideoFrameCallback){const f=n=>{st.c++;fresh=true;shotT=n;v.requestVideoFrameCallback(f)};v.requestVideoFrameCallback(f)}
+  where='lib';const s0=Date.now(),wait=()=>say('بحمّل برنامج التعرف على الإيد. ممكن ياخد دقيقة أو أكتر حسب النت ('+Math.round((Date.now()-s0)/1000)+' ث)');
+  wait();tick=setInterval(wait,1000);wk=await(ready||=init());clearInterval(tick);begin('cam')}
+ catch(e){clearInterval(tick);if(where==='lib')ready=null;console.error(e);say(where==='lib'?'التحميل فشل. اتأكد إن النت شغال وجرّب تاني.':INAPP?INMSG:e.name==='NotAllowedError'?'الكاميرا مقفولة. اسمح للصفحة تستخدمها وجرّب تاني.':e.name==='NotFoundError'?'مفيش كاميرا على الجهاز ده.':'الكاميرا مش بتفتح ('+e.name+'). اقفل الصفحة وافتحها تاني، ولو فضلت كده ابعت الكود اللي بين القوسين.')
+  v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;b.disabled=false}};
+$('skip').onclick=next;$('again').onclick=()=>load(0);
+const M=e=>{if(mode!=='mouse'||lv<0)return;let h=hands[0];if(!h){h={x:e.clientX,y:e.clientY,shut:false,want:false,held:null,hov:null,hovAt:0};hands.push(h)}h.tx=e.clientX;h.ty=e.clientY;if(e.type==='pointerdown'){h.x=h.tx;h.y=h.ty;h.want=true}if(e.type==='pointerup'||e.type==='pointercancel')h.want=false};
+for(const t of['pointermove','pointerdown','pointerup','pointercancel'])cv.addEventListener(t,M);
+</script></body></html>
